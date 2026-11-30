@@ -54,7 +54,8 @@ export default function Recebimentos() {
     return [
       ...h.map(x => ({ tipo: 'honorario' as const, id: x.id, cid: x.cliente_id, cliente: x.cliente_nome, descricao: `Honorários${x.juros_calc ? ` (inclui ${moeda(x.juros_calc)} de juros)` : ''}`, comp: x.competencia, venc: x.vencimento, saldo: x.saldo, situacao: x.situacao })),
       ...d.map(x => ({ tipo: 'despesa' as const, id: x.id, cid: x.cliente_id, cliente: x.cliente_nome, descricao: x.descricao, comp: x.competencia, venc: x.data, saldo: x.saldo, situacao: x.status })),
-    ]
+    // do mais antigo para o mais novo: competência, depois honorário antes da despesa, depois data
+    ].sort((a, b) => a.comp.localeCompare(b.comp) || (a.tipo === b.tipo ? 0 : a.tipo === 'honorario' ? -1 : 1) || (a.venc || '').localeCompare(b.venc || '') || a.cliente.localeCompare(b.cliente))
   }, [ids.join()])
 
   useEffect(() => { setSel({}); setAvulsos([]) }, [ids.join()])
