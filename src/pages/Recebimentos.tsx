@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { supabase, ok, todos, type Cliente, type Honorario, type Despesa, type Recibo } from '../lib/supabase'
 import { useApp, useDados, escritorioDe } from '../lib/app'
-import { moeda, data, comp, hojeIso, normaliza, doc } from '../lib/format'
+import { moeda, data, comp, hojeIso, normaliza, doc, compParaIso } from '../lib/format'
 import { imprimirRecibo } from '../lib/recibo-pdf'
 import { Avatar, Botao, Busca, Cabecalho, Campo, Cartao, Carregando, Vazio, useAviso } from '../components/ui'
 import { Icone } from '../components/icones'
@@ -58,6 +58,13 @@ export default function Recebimentos() {
   }, [ids.join()])
 
   useEffect(() => { setSel({}); setAvulsos([]) }, [ids.join()])
+  // Itens da competência atual já vêm marcados (o resto — atrasados e adiantamentos — fica para marcar à mão)
+  useEffect(() => {
+    if (!abertos?.length || !config.competencia_atual) return
+    const atual = compParaIso(config.competencia_atual)
+    setSel(s => ({ ...s, ...Object.fromEntries(abertos.filter(l => l.comp === atual && !s[l.id])
+      .map(l => [l.id, { marcado: true, valor: fmt(l.saldo), desconto: '' }])) }))
+  }, [abertos, config.competencia_atual])
 
   const [soDevedores, setSoDevedores] = useState(false)
   // Saldo em aberto por cliente (honorários + despesas), para mostrar na lista
