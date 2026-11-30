@@ -58,11 +58,11 @@ export default function Recebimentos() {
   }, [ids.join()])
 
   useEffect(() => { setSel({}); setAvulsos([]) }, [ids.join()])
-  // Itens da competência atual já vêm marcados (o resto — atrasados e adiantamentos — fica para marcar à mão)
+  // Itens da competência atual e atrasados já vêm marcados; competências futuras (ainda não cobradas) ficam para marcar à mão
   useEffect(() => {
     if (!abertos?.length || !config.competencia_atual) return
     const atual = compParaIso(config.competencia_atual)
-    setSel(s => ({ ...s, ...Object.fromEntries(abertos.filter(l => l.comp === atual && !s[l.id])
+    setSel(s => ({ ...s, ...Object.fromEntries(abertos.filter(l => l.comp <= atual && !s[l.id])
       .map(l => [l.id, { marcado: true, valor: fmt(l.saldo), desconto: '' }])) }))
   }, [abertos, config.competencia_atual])
 
