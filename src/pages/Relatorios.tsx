@@ -69,6 +69,12 @@ export default function Relatorios() {
     ])
     return { hon, des }
   })
+  // competências futuras com lançamento antecipado (ex.: honorário de 11/2026 gerado antes de avançar a competência)
+  const futuras = useMemo(() => {
+    if (!dados || !config.competencia_atual) return []
+    const atual = compParaIso(config.competencia_atual)
+    return [...new Set([...dados.hon, ...dados.des].map(x => x.competencia).filter(x => x > atual))].sort().reverse().map(x => comp(x))
+  }, [dados, config.competencia_atual])
   const pRec = c ? mesSeguinte(c) : ''
   const { dados: recs } = useDados(async () => !pRec ? [] : todos<ReciboComItens>((a, b) => supabase.from('recibos')
     .select('*, recibo_itens(*)').eq('cancelado', false).gte('data_pagamento', `${pRec}-01`).lt('data_pagamento', `${mesSeguinte(pRec.split('-').reverse().join('/'))}-01`).order('data_pagamento').range(a, b)), [pRec])
@@ -259,6 +265,7 @@ export default function Relatorios() {
               <Icone nome="calendario" className="h-4 w-4 text-slate-500" />
               <span className="text-sm font-medium text-slate-700">{aba === 'financeiro' ? 'Competência:' : aba === 'inadimplencia' ? 'Atrasados antes da competência:' : 'Débitos até a competência:'}</span>
               <select className="campo !h-9 w-44" value={c} onChange={e => setCompSel(e.target.value)}>
+                {futuras.map(m => <option key={m} value={m}>{m} (futura)</option>)}
                 <option value={config.competencia_atual}>{config.competencia_atual} (atual)</option>
                 {comps.filter(x => x !== config.competencia_atual).map(m => <option key={m} value={m}>{m}</option>)}
               </select>
