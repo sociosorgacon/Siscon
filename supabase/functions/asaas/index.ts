@@ -214,6 +214,28 @@ Deno.serve(async (req) => {
       return resposta({ ...calculo, valor: novo.value, vencimento: novo.dueDate, boleto: novo.bankSlipUrl || null, fatura: novo.invoiceUrl || null })
     }
 
+    // Avisos de "cobrança vencida" que o Asaas envia ao cliente: a API não traz o histórico de envios,
+    // só a configuração por cliente (ligado, canais e dias após o vencimento) — o Siscon deduz se já saiu.
+    if (acao === 'notificacoes') {
+      const { clientes } = corpoReq as { clientes: string[] }
+      const ids = [...new Set((clientes || []).filter(x => /^cus_/.test(x)))].slice(0, 100)
+      const res: Obj[] = []
+      const fila = [...ids]
+      await Promise.all(Array.from({ length: 5 }, async () => {
+        for (let id = fila.shift(); id; id = fila.shift()) {
+          try {
+            const [c, n] = await Promise.all([asaasGet(`/customers/${encodeURIComponent(id)}`), asaasGet(`/customers/${encodeURIComponent(id)}/notifications`)])
+            const vencido = ((n.data || []) as Obj[]).filter(x => x.event === 'PAYMENT_OVERDUE' && x.enabled && !x.deleted).map(x => ({
+              dias: Number(x.scheduleOffset || 0),
+              canais: [x.emailEnabledForCustomer && 'e-mail', x.smsEnabledForCustomer && 'SMS', x.whatsappEnabledForCustomer && 'WhatsApp', x.phoneCallEnabledForCustomer && 'ligação'].filter(Boolean),
+            })).filter(x => x.canais.length)
+            res.push({ cliente: id, desativadas: !!c.notificationDisabled, vencido })
+          } catch (e) { res.push({ cliente: id, erro: (e as Error).message }) }
+        }
+      }))
+      return resposta({ clientes: res })
+    }
+
     // Lote do mês por GRUPO de clientes do Asaas (ex.: Impressos, Acessórias): boletos pendentes com vencimento no mês
     if (acao === 'lote') {
       const { grupo, mes } = corpoReq as { grupo: string; mes: string }   // mes = 'AAAA-MM'

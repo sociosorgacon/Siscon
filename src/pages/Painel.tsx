@@ -177,6 +177,8 @@ function BoletosAsaas({ lista, erro, mes, v, recarregar }: { lista?: (Cobranca &
   const [cancelados, setCancelados] = useState<Set<string>>(new Set())
   const [cancelando, setCancelando] = useState<string | null>(null)
   const [recalc, setRecalc] = useState<(Cobranca & { nome: string }) | null>(null)
+  // configuração de avisos de "cobrança vencida" de cada cliente no Asaas (carregada ao abrir a lista Vencidos)
+  const [notif, setNotif] = useState<Record<string, { desativadas?: boolean; vencido?: { dias: number; canais: string[] }[] }>>({})
   async function cancelar(x: Cobranca & { nome: string }) {
     if (!confirm(`Cancelar no Asaas o boleto de ${x.nome}?\n\nValor ${moeda(Number(x.valor))} · vencimento ${data(x.vencimento)}\n\nO boleto deixa de valer para pagamento. O honorário no Siscon NÃO é alterado.`)) return
     setCancelando(x.payment_id)
@@ -193,6 +195,20 @@ function BoletosAsaas({ lista, erro, mes, v, recarregar }: { lista?: (Cobranca &
     // sábado/domingo = vence na segunda: o OVERDUE que o Asaas marca no fim de semana ainda conta como "a vencer"
     vencer: doMes.filter(x => ['PENDING', 'OVERDUE'].includes(x.status) && !boletoVencido(x.vencimento, hojeIso, x.municipio)).sort((a, b) => a.vencimento.localeCompare(b.vencimento)),
     vencidos: doMes.filter(x => ['PENDING', 'OVERDUE'].includes(x.status) && boletoVencido(x.vencimento, hojeIso, x.municipio)).sort((a, b) => a.vencimento.localeCompare(b.vencimento)),
+  }
+  const faltam = aba === 'vencidos' ? [...new Set(grupos.vencidos.map(x => x.customer_id).filter(c => c && !(c in notif)))].sort().join() : ''
+  useEffect(() => {
+    if (!faltam) return
+    chamarAsaas<{ clientes: { cliente: string; desativadas?: boolean; vencido?: { dias: number; canais: string[] }[] }[] }>('notificacoes', { clientes: faltam.split(',') })
+      .then(r => setNotif(n => ({ ...n, ...Object.fromEntries(r.clientes.map(c => [c.cliente, c])) })))
+      .catch(() => setNotif(n => ({ ...n, ...Object.fromEntries(faltam.split(',').map(c => [c, {}])) })))   // sem resposta: não marca nada
+  }, [faltam])
+  /** Avisos de vencido que o Asaas já deve ter enviado (vence → vira "vencido" no dia seguinte + dias configurados) */
+  const avisosEnviados = (x: Cobranca) => {
+    const cfg = notif[x.customer_id]
+    if (!cfg?.vencido?.length || cfg.desativadas) return []
+    return cfg.vencido.map(v => { const d = new Date(x.vencimento + 'T12:00:00'); d.setDate(d.getDate() + 1 + v.dias); return { data: d.toLocaleDateString('sv-SE'), canais: v.canais } })
+      .filter(v => v.data <= hojeIso).sort((a, b) => a.data.localeCompare(b.data))
   }
   const soma = (l: Cobranca[]) => l.reduce((s, x) => s + Number(x.valor || 0), 0)
   const [a, m] = mes.split('-')
@@ -218,7 +234,13 @@ function BoletosAsaas({ lista, erro, mes, v, recarregar }: { lista?: (Cobranca &
           : <ul className="mt-2 max-h-64 divide-y divide-slate-100 overflow-y-auto">
             {sel.map(x => (
               <li key={x.payment_id} className="flex items-center gap-3 px-5 py-2 text-sm">
-                <Avatar nome={x.nome} />
+                {(() => {
+                  const env = aba === 'vencidos' ? avisosEnviados(x) : []
+                  return <span className="relative shrink-0"><Avatar nome={x.nome} />
+                    {env.length > 0 && <span title={`Aviso de cobrança vencida enviado pelo Asaas:\n${env.map(v => `${data(v.data)} por ${v.canais.join(', ')}`).join('\n')}\n(pela configuração de notificações do cliente no Asaas)`}
+                      className="absolute -right-1.5 -top-1.5 flex h-[18px] w-[18px] items-center justify-center rounded-full bg-amber-400 text-white ring-2 ring-white">
+                      <Icone nome="sino" className="h-2.5 w-2.5" /></span>}</span>
+                })()}
                 <span className="min-w-0 flex-1"><span className="block truncate font-medium text-slate-700">{x.nome}</span>
                   <span className="block truncate text-xs text-slate-400">{aba === 'pagos' ? `pago em ${data(x.data_pagamento)}` : `vence ${data(x.vencimento)}`}{x.fatura ? ` · fatura ${x.fatura}` : ''}{x.descricao ? ` · ${x.descricao}` : ''}</span></span>
                 <span className={`num shrink-0 font-semibold ${blocos.find(b => b[0] === aba)![2]}`}>{moeda(Number(x.valor))}</span>
