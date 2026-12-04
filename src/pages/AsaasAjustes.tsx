@@ -3,7 +3,7 @@ import { supabase, ok, todos, type Cliente, type Honorario, type Despesa } from 
 import { useApp, useDados, salarioPara, type SalarioMinimo } from '../lib/app'
 import { chamarAsaas, abrirBoleto, type AssinaturaAsaas, type CobrancaAsaas } from '../lib/asaas'
 import { moeda, data, comp, compParaIso } from '../lib/format'
-import { Avatar, Botao, Cartao, Carregando, LogoAsaas, Resumo, Vazio, useAviso } from '../components/ui'
+import { Avatar, Botao, Cartao, CarregandoAsaas, LogoAsaas, Resumo, Vazio, useAviso } from '../components/ui'
 import { Aviso } from './Asaas'
 
 /**
@@ -233,7 +233,7 @@ export default function AsaasAjustes() {
   }
 
   if (erro) return <Aviso icone="alerta" titulo="Não foi possível consultar o Asaas agora" texto="Tente atualizar daqui a pouco. Se continuar, me envie a mensagem abaixo." detalhe={erro} />
-  if (!r) return <Carregando />
+  if (!r) return <Cartao><CarregandoAsaas texto="Buscando os boletos pendentes no Asaas…" detalhe="Na primeira consulta do dia pode levar até 15 segundos." /></Cartao>
   const totalDif = r.propostas.filter(p => sel.has(p.id)).reduce((s, p) => s + p.novo - p.atual, 0)
 
   return <>

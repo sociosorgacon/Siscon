@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useApp } from '../lib/app'
 import { chamarAsaas, abrirBoleto } from '../lib/asaas'
 import { moeda, data } from '../lib/format'
-import { Botao, Cartao, LogoAsaas, Vazio, useAviso } from '../components/ui'
+import { Botao, Cartao, CarregandoAsaas, LogoAsaas, Vazio, useAviso } from '../components/ui'
 import { Icone } from '../components/icones'
 
 /**
@@ -113,8 +113,8 @@ export default function AsaasLote() {
             <Botao variante="secundario" onClick={() => buscar(g.grupo)} disabled={!!ocupado}>{lista ? 'Buscar de novo' : 'Buscar boletos'}</Botao>
             {lista && lista.length > 0 && <Botao onClick={() => gerar(g.grupo)} disabled={!!ocupado || !marcados.length}>{g.grupo === 'Impressos' ? `Gerar PDF (${marcados.length})` : `Baixar ZIP (${marcados.length})`}</Botao>}
           </div>}>
-          {ocupado === g.grupo && <p className="border-b border-slate-100 bg-blue-50 px-5 py-2 text-sm text-blue-700">{prog}</p>}
-          {!lista ? <Vazio texto={`Clique em "Buscar boletos" para listar os boletos de ${mm}/${aa}.`} /> : lista.length === 0 ? <Vazio texto="Nenhum boleto pendente desse grupo no mês." /> : <>
+          {ocupado === g.grupo && lista && <p className="border-b border-slate-100 bg-blue-50 px-5 py-2 text-sm text-blue-700">{prog}</p>}
+          {ocupado === g.grupo && !lista ? <CarregandoAsaas texto={`Buscando os boletos do grupo ${g.titulo}…`} /> : !lista ? <Vazio texto={`Clique em "Buscar boletos" para listar os boletos de ${mm}/${aa}.`} /> : lista.length === 0 ? <Vazio texto="Nenhum boleto pendente desse grupo no mês." /> : <>
             <label className="flex cursor-pointer items-center gap-3 px-5 pt-3 text-sm text-slate-600">
               <input type="checkbox" checked={todos} onChange={() => setMarc(m => ({ ...m, [g.grupo]: todos ? new Set() : new Set(lista.map(b => b.id)) }))} />
               <span><b>{marcados.length}</b> de {lista.length} boleto(s) marcados · total <b className="num">{moeda(total)}</b></span></label>

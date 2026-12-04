@@ -6,7 +6,7 @@ import AsaasAjustes, { limparCacheAjustes } from './AsaasAjustes'
 import AsaasLote from './AsaasLote'
 import { moeda, data, comp, doc, normaliza, compParaIso, boletoVencido } from '../lib/format'
 import { baixarExcel } from '../lib/excel'
-import { Avatar, Botao, Cabecalho, LogoAsaas, Campo, Cartao, Carregando, Modal, Pilulas, Resumo, Selo, Vazio, useAviso } from '../components/ui'
+import { Avatar, Botao, Cabecalho, LogoAsaas, Campo, Cartao, Carregando, CarregandoAsaas, Modal, Pilulas, Resumo, Selo, Vazio, useAviso } from '../components/ui'
 import { Icone, type NomeIcone } from '../components/icones'
 
 const dig = (s: string | null | undefined) => (s || '').replace(/\D/g, '')
@@ -221,7 +221,7 @@ function Conferencia() {
             ? 'O Asaas bloqueia consultas vindas do servidor do Siscon (bloqueio por IP na borda deles). Saldo e conferência voltam a funcionar quando o IP fixo for configurado. A baixa automática NÃO depende disso.'
             : 'Tente "Atualizar" daqui a pouco. Se continuar, me envie a mensagem abaixo.'}
           detalhe={erro} />
-        : !r || !dados ? <Carregando /> : <>
+        : !r || !dados ? <Cartao><CarregandoAsaas texto="Consultando assinaturas e boletos no Asaas…" /></Cartao> : <>
         <Resumo itens={[
           { rotulo: 'Saldo na conta Asaas', valor: moeda(dados.saldo), tom: 'verde' },
           { rotulo: 'Assinaturas ativas', valor: r.assinaturas.length, detalhe: `Total ${moeda(r.assinaturas.reduce((s, a) => s + a.valor, 0))}/mês`, tom: 'azul' },

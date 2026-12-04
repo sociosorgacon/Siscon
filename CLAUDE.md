@@ -84,4 +84,5 @@ Cores da logo: azul **#204879** (`marca-700`) e cinza **#73767B** (`cinza`). Log
 - Commits pequenos e descritivos em português.
 - Trabalhar no ramo de trabalho; **publicar (push na `main`) só com o "pode publicar" do usuário**. Scripts SQL: colar o conteúdo no chat para o usuário rodar.
 - **Aba aberta antes de uma publicação** dava "Failed to fetch dynamically imported module" (arquivos da versão antiga somem): `main.tsx` escuta `vite:preloadError` e recarrega a página uma vez (no máx. 1 vez a cada 30 s, `sessionStorage siscon_recarregou`) — 09/11/2026.
+- **Tela de espera do Asaas** (04/12/2026, pedido do usuário): `CarregandoAsaas` em `ui.tsx` (logo do Asaas pulsando dentro de um anel girando, texto, segundos decorridos a partir de 3 s; a partir de 30 s avisa para conferir a ponte Vultr) nas abas Conferência, Ajustes de boletos e Boletos do mês (ao buscar). Em 04/12/2026 a ponte Vultr parou por falta de pagamento (timeout ao conectar em 216.128.172.54) — usuário regularizou.
 - `Cartao` (`ui.tsx`) tem `overflow-hidden`: listas suspensas `absolute` dentro dele ficam cortadas. Usar lista no fluxo normal (como em Receber).

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import { Icone, type NomeIcone } from './icones'
 
 export function Botao({ variante = 'primario', className = '', ...p }:
@@ -83,6 +83,25 @@ export const Carregando = () =>
   <div className="space-y-3 p-5" aria-label="Carregando">
     {[0, 1, 2, 3].map(i => <div key={i} className="h-4 animate-pulse rounded bg-slate-100" style={{ width: `${90 - i * 12}%` }} />)}
   </div>
+
+/** Tela de espera das consultas ao Asaas (levam alguns segundos): logo, anel girando, texto e tempo decorrido */
+export function CarregandoAsaas({ texto = 'Consultando o Asaas…', detalhe = 'Costuma levar de 5 a 15 segundos.' }: { texto?: string; detalhe?: string }) {
+  const [seg, setSeg] = useState(0)
+  useEffect(() => { const t = setInterval(() => setSeg(s => s + 1), 1000); return () => clearInterval(t) }, [])
+  return (
+    <div className="flex flex-col items-center justify-center gap-4 px-6 py-14 text-center" role="status" aria-live="polite">
+      <div className="relative flex h-20 w-20 items-center justify-center">
+        <span className="absolute inset-0 animate-spin rounded-full border-4 border-slate-100 border-t-marca-700" />
+        <img src="/asaas.png" alt="" aria-hidden="true" className="h-9 w-9 animate-pulse object-contain" />
+      </div>
+      <div>
+        <p className="text-base font-semibold text-slate-800">{texto}</p>
+        <p className="mt-1 text-sm text-slate-500">{detalhe}{seg >= 3 && <span className="num"> · {seg} s</span>}</p>
+        {seg >= 30 && <p className="mt-2 text-xs text-amber-700">Está demorando mais que o normal. Se não terminar, confira se a ponte de IP fixo (Vultr) está no ar.</p>}
+      </div>
+    </div>
+  )
+}
 
 // ---------- Avisos (toast) ----------
 type Aviso = { id: number; texto: string; tipo: 'ok' | 'erro' }
