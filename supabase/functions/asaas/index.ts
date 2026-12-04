@@ -262,8 +262,13 @@ Deno.serve(async (req) => {
       let u: URL
       try { u = new URL(url) } catch { return resposta({ erro: 'Endereço inválido' }, 400) }
       if (u.protocol !== 'https:' || !(u.hostname === 'asaas.com' || u.hostname.endsWith('.asaas.com'))) return resposta({ erro: 'Só boletos do Asaas' }, 400)
-      const r = await fetch(u.toString(), { headers: { 'User-Agent': 'Siscon-Orgacon' } })
-      if (!r.ok) return resposta({ erro: `Asaas respondeu ${r.status} ao baixar o boleto` }, 502)
+      // O site do Asaas recusa (403) downloads vindos do Supabase: com a ponte de IP fixo, o PDF passa por ela (rota /www/)
+      const viaPonte = PONTE && u.hostname === 'www.asaas.com'
+      let r = await fetch(viaPonte ? `${new URL(ASAAS).origin}/www${u.pathname}${u.search}` : u.toString(),
+        { headers: { 'User-Agent': 'Siscon-Orgacon', ...(viaPonte ? { 'X-Ponte-Token': PONTE } : {}) } })
+      if (!r.ok && viaPonte) r = await fetch(u.toString(), { headers: { 'User-Agent': 'Siscon-Orgacon' } })   // ponte antiga, sem a rota /www/
+      if (!r.ok) return resposta({ erro: `Asaas respondeu ${r.status} ao baixar o boleto${r.status === 403 && PONTE ? ' (atualize a ponte de IP fixo com a rota /www/)' : ''}` }, 502)
+      if (!(r.headers.get('content-type') || '').includes('pdf')) return resposta({ erro: 'O Asaas não devolveu um PDF para este boleto' }, 502)
       const bytes = new Uint8Array(await r.arrayBuffer())
       let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
       return resposta({ base64: btoa(bin), tipo: r.headers.get('content-type') || '' })
