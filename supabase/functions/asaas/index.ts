@@ -268,8 +268,8 @@ Deno.serve(async (req) => {
         { headers: { 'User-Agent': 'Siscon-Orgacon', ...(viaPonte ? { 'X-Ponte-Token': PONTE } : {}) } })
       if (!r.ok && viaPonte) r = await fetch(u.toString(), { headers: { 'User-Agent': 'Siscon-Orgacon' } })   // ponte antiga, sem a rota /www/
       if (!r.ok) return resposta({ erro: `Asaas respondeu ${r.status} ao baixar o boleto${r.status === 403 && PONTE ? ' (atualize a ponte de IP fixo com a rota /www/)' : ''}` }, 502)
-      if (!(r.headers.get('content-type') || '').includes('pdf')) return resposta({ erro: 'O Asaas não devolveu um PDF para este boleto' }, 502)
       const bytes = new Uint8Array(await r.arrayBuffer())
+      if (String.fromCharCode(...bytes.subarray(0, 4)) !== '%PDF') return resposta({ erro: 'O Asaas não devolveu um PDF para este boleto' }, 502)
       let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
       return resposta({ base64: btoa(bin), tipo: r.headers.get('content-type') || '' })
     }
