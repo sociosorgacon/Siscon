@@ -60,6 +60,24 @@ export function conferirBoleto(d: DadosBoleto) {
   return erros
 }
 
+/**
+ * Linhas da descrição no boleto (pedido do usuário, 07/12/2026): sempre aparece "Honorários Mensais"; havendo despesas
+ * extras (linhas "Descrição - 1.234,56", formato dos Ajustes de boletos), o honorário sai com o seu valor
+ * (= valor do boleto − despesas), em primeiro, seguido das despesas. Outras linhas (ex.: nota de recálculo) continuam no fim.
+ * Boleto só de despesas (soma das despesas ≥ valor) não ganha a linha de honorários.
+ */
+export function descricaoBoleto(descricao: string, valor: number) {
+  const linhas = (descricao || '').replace(/\r/g, '').split('\n').map(l => l.trim()).filter(Boolean)
+  const ehHonorario = (l: string) => /^honor[áa]rios?\s+mensa/i.test(l)
+  const valorDe = (l: string) => { const m = l.match(/\s-\s(\d{1,3}(?:\.\d{3})*,\d{2})$/); return m ? Number(m[1].replace(/\./g, '').replace(',', '.')) : null }
+  const despesas = linhas.filter(l => !ehHonorario(l) && valorDe(l) !== null)
+  const outras = linhas.filter(l => !ehHonorario(l) && valorDe(l) === null)
+  const honorario = Math.round((valor - despesas.reduce((t, l) => t + valorDe(l)!, 0)) * 100) / 100
+  const fmt = (v: number) => v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  const hon = honorario <= 0.005 ? [] : [despesas.length ? `Honorários Mensais - ${fmt(honorario)}` : 'Honorários Mensais']
+  return [...hon, ...despesas, ...outras]
+}
+
 /** Código de barras Intercalado 2 de 5 (padrão FEBRABAN), barra larga = 3 finas — mesmo tamanho do boleto do Asaas */
 function desenharBarras(pdf: jsPDF, codigo: string, x: number, y: number, largura = 110, altura = 13.6) {
   const PADROES = ['00110', '10001', '01001', '11000', '00101', '10100', '01100', '00011', '10010', '01010']
@@ -225,8 +243,10 @@ export async function desenharBoleto(pdf: jsPDF, d: DadosBoleto, b: Beneficiario
     instr.push(`Desconto de ${moeda(dv)} para pagamento até ${d.desconto.dueDateLimitDays ? `${d.desconto.dueDateLimitDays} dia(s) antes do vencimento` : 'o vencimento'}.`)
   }
   pdf.setFont(fonte, 'normal'); pdf.setFontSize(8.66)
-  for (const l of (d.descricao || '').replace(/\r/g, '').split('\n')) instr.push(...pdf.splitTextToSize(l, C - 14.5))
-  instr.slice(0, 4).forEach((l, i) => T(l, 13.16, 219.27 + i * 3.665, 8.66))
+  for (const l of descricaoBoleto(d.descricao, d.valor)) instr.push(...pdf.splitTextToSize(l, C - 14.5))
+  // até 5 linhas no tamanho do Asaas; mais que isso, a letra diminui para caber antes do "Fatura disponível em"
+  const passo = Math.min(3.665, (233.9 - 219.27) / Math.max(1, instr.length - 1))
+  instr.slice(0, 9).forEach((l, i) => T(l, 13.16, 219.27 + i * passo, Math.min(8.66, 8.66 * passo / 3.665)))
   const link = (d.faturaUrl || '').replace(/^https?:\/\/(www\.)?/, '')
   if (link) T(`Fatura disponível em: ${link}`, 13.16, 238.01, 8.66)
 
