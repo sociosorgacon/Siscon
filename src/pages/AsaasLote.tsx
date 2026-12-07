@@ -27,13 +27,21 @@ async function baixarPdfs(lista: BoletoLote[], progresso: (n: number) => void) {
   const erros: string[] = []
   let feitos = 0
   const fila = [...lista]
-  await Promise.all(Array.from({ length: 4 }, async () => {
-    for (let b = fila.shift(); b; b = fila.shift()) {
+  // 2 por vez e PARA no primeiro bloqueio/recusa do Asaas: insistir com dezenas de downloads recusados
+  // fez o Asaas bloquear o IP da ponte por alguns minutos (07/12/2026)
+  let parar = ''
+  await Promise.all(Array.from({ length: 2 }, async () => {
+    for (let b = fila.shift(); b && !parar; b = fila.shift()) {
       try { const r = await chamarAsaas<{ base64: string }>('pdf', { url: b.boleto }); out.push({ b, bytes: b64(r.base64) }) }
-      catch (e) { erros.push(`${b.nome}: ${(e as Error).message}`) }
+      catch (e) {
+        const m = (e as Error).message
+        if (/403|bloquead/i.test(m)) { parar = m; break }
+        erros.push(`${b.nome}: ${m}`)
+      }
       progresso(++feitos)
     }
   }))
+  if (parar) throw new Error(`Download interrompido para não insistir com o Asaas: ${parar}`)
   out.sort((x, y) => x.b.nome.localeCompare(y.b.nome, 'pt-BR'))
   return { out, erros }
 }
