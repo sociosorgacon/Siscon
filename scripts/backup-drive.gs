@@ -13,7 +13,7 @@
  * (dá para recuperar por mais 30 dias), não são apagados de vez. Para limpar na hora, rodar a função "limparAgora".
  */
 
-const PASTA_ID = '1DuZEetUHLfHp4NXV-h_l2MqZFTGc909o';
+const PASTA_ID = '1VSKl3vbcn_aGU1U7b5Lji4jWrp5qRtNI';
 const URL_BACKUP = 'https://glffjwcikoyggdfuzgyw.supabase.co/functions/v1/backup';
 const MANTER = 10;
 const PREFIXO = 'siscon_backup_';
