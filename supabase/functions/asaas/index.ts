@@ -256,6 +256,23 @@ Deno.serve(async (req) => {
       })
     }
 
+    // Dados para o Siscon MONTAR o boleto (sem baixar o PDF do site do Asaas, que bloqueia o IP com muitos downloads):
+    // linha digitável, código de barras, nosso número e Pix — tudo pela API, que usa o IP já liberado
+    if (acao === 'dados_boleto') {
+      const { id } = corpoReq as { id: string }
+      if (!/^pay_\w+$/.test(id || '')) return resposta({ erro: 'Boleto inválido' }, 400)
+      const [p, idf, pix] = await Promise.all([
+        asaasGet(`/payments/${id}`),
+        asaasGet(`/payments/${id}/identificationField`),
+        asaasGet(`/payments/${id}/pixQrCode`).catch(() => null),   // boleto sem Pix: segue sem o QR
+      ])
+      return resposta({
+        id: p.id, valor: Number(p.value), vencimento: p.dueDate, descricao: p.description || '', fatura: p.invoiceNumber || null, status: p.status,
+        nossoNumero: idf.nossoNumero || '', linha: idf.identificationField || '', barras: idf.barCode || '',
+        pixPayload: pix?.payload || null, pixImagem: pix?.encodedImage ? `data:image/png;base64,${pix.encodedImage}` : null,
+      })
+    }
+
     // Baixa o PDF de um boleto (só endereços do Asaas) e devolve em base64 — o navegador não pode baixar direto (CORS)
     if (acao === 'pdf') {
       const { url } = corpoReq as { url: string }

@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { useApp } from '../lib/app'
+import { useApp, escritorioDe } from '../lib/app'
 import { chamarAsaas, abrirBoleto } from '../lib/asaas'
-import { moeda, data } from '../lib/format'
+import { moeda, data, doc } from '../lib/format'
+import { conferirBoleto, gerarBoletosPdf, type DadosBoleto } from '../lib/boleto-pdf'
 import { Botao, Cartao, CarregandoAsaas, LogoAsaas, Vazio, useAviso } from '../components/ui'
 import { Icone } from '../components/icones'
 
@@ -19,37 +20,35 @@ const GRUPOS = [
 
 const mesSeguinte = (mmaaaa: string) => { const [m, a] = mmaaaa.split('/').map(Number); return m === 12 ? `${a + 1}-01` : `${a}-${String(m + 1).padStart(2, '0')}` }
 const nomeArq = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90)
-const b64 = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0))
 
 const esperar = (ms: number) => new Promise(r => setTimeout(r, ms))
-const PAUSA = 2500          // entre um boleto e outro: o site do Asaas recusa (403) muitos downloads seguidos
-const PAUSA_RECUSA = 45000  // quando recusa, espera e tenta o mesmo boleto mais uma vez
 
 /**
- * Baixa os PDFs pela função UM POR VEZ, com pausa entre eles (o Asaas limita downloads por minuto; em 07/12/2026
- * 4 em paralelo deram 403 em todos e o IP da ponte ficou bloqueado por alguns minutos).
- * Recusa (403/bloqueio): espera 45 s e tenta de novo; se recusar outra vez, para e devolve o que já baixou.
+ * Busca pela API do Asaas os dados de cada boleto (linha digitável, código de barras, Pix) e confere os dígitos.
+ * O PDF é MONTADO pelo Siscon (src/lib/boleto-pdf.ts): baixar o PDF do site do Asaas em série bloqueava o IP da ponte
+ * (07/12/2026). Um por vez, com pausa curta; recusa/bloqueio do Asaas → para na hora e devolve o que já montou.
  */
-async function baixarPdfs(lista: BoletoLote[], progresso: (txt: string) => void) {
-  const out: { b: BoletoLote; bytes: Uint8Array }[] = []
+async function buscarBoletos(lista: BoletoLote[], progresso: (txt: string) => void) {
+  const out: DadosBoleto[] = []
   const erros: string[] = []
   let interrompido = ''
   for (let k = 0; k < lista.length; k++) {
     const b = lista[k]
-    if (k) await esperar(PAUSA)
-    progresso(`Baixando boleto ${k + 1} de ${lista.length}… (um por vez, para o Asaas não recusar)`)
-    for (let tentativa = 1; ; tentativa++) {
-      try { const r = await chamarAsaas<{ base64: string }>('pdf', { url: b.boleto }); out.push({ b, bytes: b64(r.base64) }); break }
-      catch (e) {
-        const m = (e as Error).message
-        if (!/403|bloquead/i.test(m)) { erros.push(`${b.nome}: ${m}`); break }
-        if (tentativa >= 2) { interrompido = m; break }
-        for (let s = PAUSA_RECUSA / 1000; s > 0; s--) { progresso(`O Asaas pediu uma pausa. Retomando em ${s} s… (${k} de ${lista.length} baixados)`); await esperar(1000) }
-      }
+    if (k) await esperar(400)
+    progresso(`Montando boleto ${k + 1} de ${lista.length}…`)
+    try {
+      const r = await chamarAsaas<Omit<DadosBoleto, 'pagador' | 'pagadorDoc'>>('dados_boleto', { id: b.id })
+      const d: DadosBoleto = { ...r, pagador: b.nome, pagadorDoc: b.cpfCnpj ? doc(b.cpfCnpj) : '' }
+      const problemas = conferirBoleto(d)
+      if (problemas.length) erros.push(`${b.nome}: NÃO gerado (${problemas.join('; ')})`)
+      else out.push(d)
+    } catch (e) {
+      const m = (e as Error).message
+      if (/403|bloquead/i.test(m)) { interrompido = m; break }
+      erros.push(`${b.nome}: ${m}`)
     }
-    if (interrompido) break
   }
-  out.sort((x, y) => x.b.nome.localeCompare(y.b.nome, 'pt-BR'))
+  out.sort((x, y) => x.pagador.localeCompare(y.pagador, 'pt-BR'))
   return { out, erros, interrompido }
 }
 
@@ -84,32 +83,27 @@ export default function AsaasLote() {
     if (!lista.length) return avisar('Marque ao menos um boleto.', 'erro')
     setOcupado(grupo)
     try {
-      const { out, erros, interrompido } = await baixarPdfs(lista, setProg)
-      if (!out.length) throw new Error(interrompido ? `O Asaas recusou o download. Tente de novo em alguns minutos. (${interrompido})` : 'Nenhum boleto foi baixado. ' + erros.join(' · '))
+      const { out, erros, interrompido } = await buscarBoletos(lista, setProg)
+      if (!out.length) throw new Error(interrompido ? `O Asaas recusou a consulta. Tente de novo mais tarde. (${interrompido})` : 'Nenhum boleto foi montado. ' + erros.join(' · '))
       setProg('Montando o arquivo…')
+      const esc = escritorioDe(config)
       if (grupo === 'Impressos') {
-        const { PDFDocument } = await import('pdf-lib')
-        const doc = await PDFDocument.create()
-        for (const { bytes } of out) {
-          const src = await PDFDocument.load(bytes, { ignoreEncryption: true })
-          for (const pg of await doc.copyPages(src, src.getPageIndices())) doc.addPage(pg)
-        }
-        salvar(new Blob([await doc.save() as BlobPart], { type: 'application/pdf' }), `Boletos Impressos ${mm}-${aa}.pdf`)
+        salvar((await gerarBoletosPdf(out, esc)).output('blob'), `Boletos Impressos ${mm}-${aa}.pdf`)
       } else {
         const JSZip = (await import('jszip')).default
         const zip = new JSZip(); const usados = new Set<string>()
-        for (const { b, bytes } of out) {
-          let n = `${nomeArq(b.nome)} - Boleto ${mm}-${aa}`
-          for (let i = 2; usados.has(n); i++) n = `${nomeArq(b.nome)} - Boleto ${mm}-${aa} (${i})`   // mesmo cliente com 2 boletos
-          usados.add(n); zip.file(`${n}.pdf`, bytes)
+        for (const d of out) {
+          let n = `${nomeArq(d.pagador)} - Boleto ${mm}-${aa}`
+          for (let i = 2; usados.has(n); i++) n = `${nomeArq(d.pagador)} - Boleto ${mm}-${aa} (${i})`   // mesmo cliente com 2 boletos
+          usados.add(n); zip.file(`${n}.pdf`, (await gerarBoletosPdf([d], esc)).output('arraybuffer'))
         }
         salvar(await zip.generateAsync({ type: 'blob' }), `Boletos Acessorias ${mm}-${aa}.zip`)
       }
       if (interrompido) {
         // deixa marcados só os que faltaram: no próximo clique baixa apenas o restante
-        const feitos = new Set(out.map(x => x.b.id))
+        const feitos = new Set(out.map(x => x.id))
         setMarc(m => ({ ...m, [grupo]: new Set(lista.filter(b => !feitos.has(b.id)).map(b => b.id)) }))
-        avisar(`${out.length} boleto(s) no arquivo. O Asaas recusou os demais: ficaram marcados os ${lista.length - out.length} que faltam — espere uns minutos e clique de novo para baixar só eles.`, 'erro')
+        avisar(`${out.length} boleto(s) no arquivo. O Asaas recusou a consulta dos demais: ficaram marcados os ${lista.length - out.length} que faltam — espere uns minutos e clique de novo para baixar só eles.`, 'erro')
       } else avisar(erros.length ? `${out.length} boleto(s) no arquivo; ${erros.length} com erro: ${erros.join(' · ')}` : `${out.length} boleto(s) no arquivo.`, erros.length ? 'erro' : undefined)
     } catch (e) { avisar((e as Error).message, 'erro') } finally { setOcupado(null); setProg('') }
   }
