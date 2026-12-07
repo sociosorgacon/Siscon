@@ -11,7 +11,7 @@ import { moeda } from './format'
 export type DadosBoleto = {
   id: string; valor: number; vencimento: string; descricao: string; fatura: string | null; nossoNumero: string
   linha: string; barras: string
-  faturaUrl?: string; multa?: Encargo | null; juros?: Encargo | null; desconto?: (Encargo & { dueDateLimitDays?: number }) | null
+  faturaUrl?: string; pixImagem?: string | null; multa?: Encargo | null; juros?: Encargo | null; desconto?: (Encargo & { dueDateLimitDays?: number }) | null
   pagador: string; pagadorDoc: string
 }
 type Encargo = { value: number; type?: 'FIXED' | 'PERCENTAGE' | string }
@@ -92,122 +92,164 @@ const pct = (v: number) => `${v.toLocaleString('pt-BR', { maximumFractionDigits:
 /** Multa em reais (o Asaas imprime "R$ 21,61 de multa" mesmo quando cadastrada em %) */
 const multaReais = (d: DadosBoleto) => !d.multa?.value ? 0 : d.multa.type === 'FIXED' ? d.multa.value : Math.round(d.valor * d.multa.value) / 100
 
-const AZUL_ASAAS: [number, number, number] = [26, 64, 214]
+// ---------- Recursos do boleto (carregados uma vez): fonte Roboto (a mesma do Asaas), logo da conta e logo do Asaas ----------
+const TEXTO: [number, number, number] = [33, 37, 41]
+const AZUL_ASAAS: [number, number, number] = [0, 48, 185]
+const CINZA_LINHA: [number, number, number] = [223, 223, 223]
 
-/** Desenha UM boleto na página atual do jsPDF (A4, mm), no layout do boleto do Asaas */
+async function buscarArquivo(url: string) {
+  const r = await fetch(url)
+  if (!r.ok) throw new Error(url)
+  return r.blob()
+}
+const paraBase64 = (blob: Blob) => new Promise<string>((ok, erro) => {
+  const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = erro; r.readAsDataURL(blob)
+})
+let recursos: Promise<{ medium: string | null; bold: string | null; logo: string | null; logoTipo: 'JPEG' | 'PNG'; asaas: string | null; pix: string | null }> | null = null
+function carregarRecursos() {
+  recursos ??= (async () => {
+    const tentar = async (url: string) => { try { return await paraBase64(await buscarArquivo(url)) } catch { return null } }
+    const [medium, bold, logoJpg, asaasB64, pixB64] = await Promise.all([
+      tentar('/fonts/Roboto-Medium.ttf'), tentar('/fonts/Roboto-Bold.ttf'), tentar('/logo-boleto.jpg'), tentar('/asaas-boleto.png'), tentar('/pix-icone.png'),
+    ])
+    const asaas = asaasB64 && `data:image/png;base64,${asaasB64}`, pix = pixB64 && `data:image/png;base64,${pixB64}`
+    if (logoJpg) return { medium, bold, logo: `data:image/jpeg;base64,${logoJpg}`, logoTipo: 'JPEG' as const, asaas, pix }
+    const l = await carregarLogo()
+    return { medium, bold, logo: l?.url || null, logoTipo: 'PNG' as const, asaas, pix }
+  })()
+  return recursos
+}
+
+/** Ícone de código de barras ao lado de "Linha digitável" */
+function iconeBarras(pdf: jsPDF, x: number, y: number) {
+  pdf.setFillColor(...TEXTO)
+  ;[[0, 0.35], [0.6, 0.2], [0.95, 0.35], [1.55, 0.2], [1.9, 0.35], [2.5, 0.2], [2.85, 0.35], [3.45, 0.2]].forEach(([dx, w]) => pdf.rect(x + dx, y, w, 2.3, 'F'))
+}
+
+/**
+ * Desenha UM boleto na página atual do jsPDF (A4, mm), IGUAL ao boleto do Asaas: posições, tamanhos de letra e pesos
+ * medidos no PDF oficial (07/12/2026). Fonte Roboto Medium (texto) e Roboto Bold (destaques), como no Asaas.
+ * Coordenadas: "fundo" = base da caixa do texto (medida do PDF oficial); a linha de base fica um pouco acima.
+ */
 export async function desenharBoleto(pdf: jsPDF, d: DadosBoleto, b: Beneficiario) {
-  const L = 11, R = 198.6, W = R - L
+  const rec = await carregarRecursos()
+  const fonte = rec.medium && rec.bold && pdf.getFontList().Roboto ? 'Roboto' : 'helvetica'
   const linha = so(d.linha), barras = so(d.barras), banco = barras.slice(0, 3)
   const hoje = dataBr(new Date().toLocaleDateString('sv-SE'))
   const multa = multaReais(d), juros = d.juros?.value || 0
-  const txt = (t: string | string[], x: number, y: number, o: { tam?: number; neg?: boolean; cor?: number | [number, number, number]; alinhar?: 'right' | 'center' } = {}) => {
-    pdf.setFont('helvetica', o.neg ? 'bold' : 'normal'); pdf.setFontSize(o.tam ?? 8)
-    const c = o.cor ?? 30; if (Array.isArray(c)) pdf.setTextColor(...c); else pdf.setTextColor(c)
-    pdf.text(t, x, y, o.alinhar ? { align: o.alinhar } : undefined)
+  const temPix = !!d.pixImagem
+
+  // texto pela base da caixa medida no PDF oficial (a linha de base fica 24% do tamanho acima)
+  const T = (t: string | string[], x: number, fundo: number, pt: number, o: { neg?: boolean; azul?: boolean; alinhar?: 'right' } = {}) => {
+    pdf.setFont(fonte, o.neg ? 'bold' : 'normal'); pdf.setFontSize(pt); pdf.setTextColor(...(o.azul ? AZUL_ASAAS : TEXTO))
+    pdf.text(t, x, fundo - pt * 0.3528 * 0.24, { align: o.alinhar, lineHeightFactor: 1.2 })
   }
-  const ajustar = (t: string, max: number) => pdf.splitTextToSize(t, max)[0] as string
+  const caber = (t: string, pt: number, max: number) => { pdf.setFont(fonte, 'normal'); pdf.setFontSize(pt); return pdf.splitTextToSize(t, max)[0] as string }
 
   // ---------- Saudação ----------
-  txt(ajustar(`Olá, ${d.pagador}`, W), L, 15, { tam: 13, cor: AZUL_ASAAS })
-  txt('Aqui está seu boleto.', L, 20, { tam: 12, cor: 30 })
+  T(caber(`Olá, ${d.pagador}`, 12.12, 186), 11.12, 15.99, 12.12, { azul: true })
+  T('Aqui está seu boleto.', 11.12, 20.88, 12.12)
 
-  // ---------- Logo em moldura cinza + dados do beneficiário ----------
-  pdf.setFillColor(170, 170, 170); pdf.rect(L, 32.3, 31.7, 29.6, 'F')
-  pdf.setFillColor(255, 255, 255); pdf.rect(L + 3.5, 33.7, 27.8, 27.1, 'F')
-  const logo = await carregarLogo()
-  if (logo) {
-    const lw = 26, lh = lw * logo.h / logo.w
-    pdf.addImage(logo.url, 'PNG', L + 4.4, 33.7 + (27.1 - lh) / 2, lw, lh, 'logo-orgacon', 'FAST')   // mesmo apelido: o logo entra uma vez só no PDF
-  }
-  const xb = 50.8
-  txt(ajustar(b.nome, R - xb), xb, 36.3, { tam: 12, cor: 30 })
+  // ---------- Logo da conta + beneficiário ----------
+  if (rec.logo) pdf.addImage(rec.logo, rec.logoTipo, 11.32, 32.47, 34.64, 29.35, 'logo-boleto', 'FAST')   // mesmo apelido: entra uma vez só no PDF
+  T(caber(b.nome, 12.12, 146), 50.85, 37.39, 12.12)
   const cidadeUf = [b.cidade, b.uf].filter(Boolean).join(' - ')
   ;[b.cnpj && `CNPJ: ${fmtDoc(b.cnpj)}`, b.endereco, cidadeUf, b.cep && `CEP: ${so(b.cep)}`, b.telefone && fmtFone(b.telefone), b.email]
-    .filter(Boolean).forEach((t, i) => txt(ajustar(t as string, R - xb), xb, 43.3 + i * 4.9, { tam: 8, cor: 30 }))
+    .filter(Boolean).forEach((t, i) => T(caber(t as string, 8.08, 146), 50.85, 44.17 + i * 4.89, 8.08))
 
   // ---------- Cartões: vencimento, valor, após o vencimento ----------
-  const cartao = (x: number, rotulo: string, valor: string, tam = 10.5) => {
-    pdf.setFillColor(247, 248, 250); pdf.setDrawColor(226, 228, 232); pdf.setLineWidth(0.2)
-    pdf.roundedRect(x, 75.5, 45.4, 24, 1.5, 1.5, 'FD')
-    txt(rotulo, x + 4.4, 82, { tam: 8.5, cor: 30 })
-    txt(pdf.splitTextToSize(valor, 38), x + 4.4, 89.3, { tam, cor: AZUL_ASAAS })
-  }
-  cartao(12.7, 'Vencimento', dataBr(d.vencimento))
-  cartao(59.8, 'Valor', moeda(d.valor))
   const apos = [multa ? `${moeda(multa)} de multa` : '', juros ? `${pct(juros)} de juros ao mês` : ''].filter(Boolean).join(' + ')
-  cartao(106.7, 'Após o vencimento', apos || 'Sem multa e juros', 8)
-  pdf.setDrawColor(225); pdf.line(L, 103.2, R, 103.2)
+  ;([[12.54, 'Vencimento', dataBr(d.vencimento), false], [59.61, 'Valor', moeda(d.valor), false], [106.6, 'Após o vencimento', apos || 'Sem multa e juros', true]] as const)
+    .forEach(([x, rotulo, valor, menor]) => {
+      pdf.setFillColor(248, 249, 250); pdf.setDrawColor(...CINZA_LINHA); pdf.setLineWidth(0.2)
+      pdf.roundedRect(x, 75.5, 45.64, 24.21, 1.6, 1.6, 'FD')
+      T(rotulo, x + 4.49, 83.3, 8.08)
+      if (menor) T(pdf.splitTextToSize(valor, 38), x + 4.49, 90.43, 8.08, { azul: true })
+      else T(valor, x + 4.49, 90.78, 9.82, { azul: true })
+    })
+  pdf.setFillColor(...CINZA_LINHA); pdf.rect(11.12, 103.1, 187.67, 0.2, 'F')
 
   // ---------- Como realizar o pagamento ----------
-  txt('Como realizar o pagamento:', L, 111.3, { tam: 12, cor: 30 })
-  pdf.setFillColor(60, 60, 60)
-  ;[0, 0.8, 1.6, 2.1, 2.6].forEach((dx, i) => pdf.rect(L + dx, 116, i % 2 ? 0.3 : 0.5, 2.4, 'F'))   // ícone de código de barras
-  txt('Linha digitável', 16.9, 118.6, { tam: 9.5, cor: 30 })
-  txt(formatarLinha(linha), 16.9, 124, { tam: 8, cor: AZUL_ASAAS })
-  desenharBarras(pdf, barras, L, 128.4)
-  pdf.setDrawColor(225); pdf.line(L, 146, R, 146)
+  T('Como realizar o pagamento:', 11.12, 112.79, 12.12)
+  iconeBarras(pdf, 11.3, 117.4)
+  T('Linha digitável', 16.82, 120.33, 9.82)
+  T(formatarLinha(linha), 16.82, 125.28, 8.08, { azul: true })
+  desenharBarras(pdf, barras, 11.12, 128.86, 110.04, 13.24)
+  if (temPix) {
+    if (rec.pix) pdf.addImage(rec.pix, 'PNG', 165.29, 115.38, 3.85, 3.85, 'icone-pix', 'FAST')
+    T('Pague o boleto com Pix', 170.67, 117.38, 6.35)
+    T('usando o QRcode abaixo', 170.67, 119.63, 6.35)
+    pdf.addImage(d.pixImagem!, 'PNG', 161.1, 119.69, 38.71, 38.71, `pix-${d.id}`, 'FAST')
+  }
+  pdf.setFillColor(...CINZA_LINHA); pdf.rect(11.12, temPix ? 161.38 : 145.9, 187.67, 0.2, 'F')
 
   // ---------- Corte ----------
-  pdf.setDrawColor(60); pdf.setLineWidth(0.2); pdf.setLineDashPattern([0.8, 0.6], 0); pdf.line(L, 169.3, R, 169.3); pdf.setLineDashPattern([], 0)
+  pdf.setDrawColor(...TEXTO); pdf.setLineWidth(0.204); pdf.setLineDashPattern([0.79, 0.79], 0)
+  pdf.line(11.32, 169.1, 198.59, 169.1); pdf.setLineDashPattern([], 0)
 
   // ---------- Ficha de compensação ----------
-  pdf.setFont('helvetica', 'normal'); pdf.setFontSize(17); pdf.setTextColor(...AZUL_ASAAS)
-  pdf.text('ASAAS', L, 179.3, { charSpace: 0.6 })
-  txt(banco, 38, 179.8, { tam: 14, neg: true, cor: 20 })
-  txt(formatarLinha(linha), R, 179.8, { tam: 11.5, neg: true, cor: 20, alinhar: 'right' })
+  if (rec.asaas) pdf.addImage(rec.asaas, 'PNG', 11.32, 174.3, 22.42, 3.87, 'logo-asaas', 'FAST')
+  T(banco, 38.22, 181.05, 14.43, { neg: true })
+  T(formatarLinha(linha), 197.85, 181.21, 11.55, { neg: true, alinhar: 'right' })
 
-  const C = 153   // coluna da direita
-  pdf.setDrawColor(0); pdf.setLineWidth(0.2)
-  const rot = (t: string, x: number, y: number) => txt(t, x + 1, y + 2.4, { tam: 5.5, cor: 20 })
-  const val = (t: string, x: number, y: number, h: number, neg = false) => txt(t, x + 1.8, y + h - 0.9, { tam: 8, neg, cor: 20 })
-  // linha da tabela: [rótulo, valor, x inicial, negrito?]
-  const linhaTab = (y: number, h: number, campos: [string, string, number, boolean?][]) => {
-    pdf.rect(L, y, W, h)
-    for (const [r, v, x, neg] of campos) { if (x > L) pdf.line(x, y, x, y + h); rot(r, x, y); val(v, x, y, h, neg) }
+  const L = 11.2, R = 198.7, C = 153.2
+  pdf.setDrawColor(...TEXTO); pdf.setLineWidth(0.2)
+  const rot = (t: string, x: number, fundo: number) => T(t, x, fundo, 5.77)
+  // linha da tabela: rótulos 1,15 mm e valores 1,75 mm à direita da divisória
+  const linhaTab = (topo: number, base: number, campos: [string, string, number, boolean?][]) => {
+    pdf.rect(L, topo, R - L, base - topo)
+    for (const [r, v, x, neg] of campos) {
+      if (x > L) pdf.line(x, topo, x, base)
+      rot(r, x + 1.15, topo + 3.13)
+      if (v) T(v, x + 1.75, topo + 6.79, 8.08, { neg })
+    }
   }
-  linhaTab(181.5, 6.7, [['Local de pagamento', 'Pagável em qualquer banco ou casa lotérica', L], ['Data de Vencimento', dataBr(d.vencimento), C, true]])
-  linhaTab(188.2, 6.7, [['Beneficiário', ajustar(b.nome, 116 - L - 3), L], ['CPF/CNPJ do Beneficiário', fmtDoc(b.cnpj), 116],
+  linhaTab(181.43, 188.16, [['Local de pagamento', 'Pagável em qualquer banco ou casa lotérica', L], ['Data de Vencimento', dataBr(d.vencimento), C, true]])
+  linhaTab(188.16, 194.88, [['Beneficiário', caber(b.nome, 8.08, 115.7 - L - 3), L], ['CPF/CNPJ do Beneficiário', fmtDoc(b.cnpj), 115.7],
     ['Agência / Código beneficiário', [b.agencia, b.conta].filter(Boolean).join(' / '), C]])
-  linhaTab(194.9, 6.7, [['Data do Documento', hoje, L], ['N° Documento', d.fatura || '', 37.6], ['Espécie Doc.', 'DM', 65.8], ['Aceite', 'N', 91.7],
-    ['Data Processamento', hoje, 113.8], ['Nosso Número', d.nossoNumero, C]])
-  linhaTab(201.6, 6.7, [['Uso do banco', '', L], ['Carteira', '1', 39.3], ['Espécie', 'REAL', 67.7], ['Quantidade', '', 96], ['Valor', '', 124.5],
+  linhaTab(194.88, 201.6, [['Data do Documento', hoje, L], ['N° Documento', d.fatura || '', 37.5], ['Espécie Doc.', 'DM', 65.2], ['Aceite', 'N', 91.45],
+    ['Data Processamento', hoje, 113.45], ['Nosso Número', d.nossoNumero, C]])
+  linhaTab(201.6, 208.32, [['Uso do banco', '', L], ['Carteira', '1', 39.55], ['Espécie', 'REAL', 67.85], ['Quantidade', '', 96.1], ['Valor', '', 124.65],
     ['Valor do Documento', moeda(d.valor), C, true]])
 
   // Instruções + coluna de deduções/acréscimos
-  const yi = 208.3, hi = 33.4
-  pdf.rect(L, yi, W, hi); pdf.line(C, yi, C, yi + hi)
-  rot('Instruções (Texto de responsabilidade do beneficiário)', L, yi)
-  ;['(-) Desconto / Abatimentos', '(-) Outras deduções', '(+) Mora / Multa', '(+) Outros acréscimos', '(=) Valor cobrado'].forEach((r, i) => {
-    const yy = yi + i * (hi / 5)
-    if (i) pdf.line(C, yy, R, yy)
-    txt(r, C + 1, yy + 2.2, { tam: 5.5, cor: 20 })
-  })
+  const yi = 208.32, yf = 241.95
+  pdf.rect(L, yi, R - L, yf - yi); pdf.line(C, yi, C, yf)
+  rot('Instruções (Texto de responsabilidade do beneficiário)', 12.54, 211.48)
+  ;([['(-) Desconto / Abatimentos', yi], ['(-) Outras deduções', 215.04], ['(+) Mora / Multa', 221.73], ['(+) Outros acréscimos', 228.5], ['(=) Valor cobrado', 235.19]] as const)
+    .forEach(([r, y], i) => { if (i) pdf.line(C, y, R, y); rot(r, 153.96, y + 2.73) })
   const instr: string[] = []
   if (multa || juros) instr.push(`Após o vencimento aplicar ${[multa ? `multa de ${moeda(multa)}` : '', juros ? `juros de ${pct(juros)} ao mês` : ''].filter(Boolean).join(' e ')}.`)
   if (d.desconto?.value) {
     const dv = d.desconto.type === 'PERCENTAGE' ? Math.round(d.valor * d.desconto.value) / 100 : d.desconto.value
     instr.push(`Desconto de ${moeda(dv)} para pagamento até ${d.desconto.dueDateLimitDays ? `${d.desconto.dueDateLimitDays} dia(s) antes do vencimento` : 'o vencimento'}.`)
   }
-  for (const l of (d.descricao || '').replace(/\r/g, '').split('\n')) instr.push(...pdf.splitTextToSize(l, C - L - 6))
-  txt(instr.slice(0, 6), 14, 218.3, { tam: 9, cor: 20 })
+  pdf.setFont(fonte, 'normal'); pdf.setFontSize(8.66)
+  for (const l of (d.descricao || '').replace(/\r/g, '').split('\n')) instr.push(...pdf.splitTextToSize(l, C - 14.5))
+  instr.slice(0, 4).forEach((l, i) => T(l, 13.16, 219.27 + i * 3.665, 8.66))
   const link = (d.faturaUrl || '').replace(/^https?:\/\/(www\.)?/, '')
-  if (link) txt(`Fatura disponível em: ${link}`, 14, 237.2, { tam: 9, cor: 20 })
+  if (link) T(`Fatura disponível em: ${link}`, 13.16, 238.01, 8.66)
 
   // Pagador
-  pdf.rect(L, yi + hi, W, 19.5)
-  rot('Pagador', L, yi + hi)
+  pdf.rect(L, yf, R - L, 261.31 - yf)
+  rot('Pagador', 12.34, 245.1)
   const docP = so(d.pagadorDoc)
-  txt(ajustar(`${d.pagador}${docP ? `, ${docP.length === 11 ? 'CPF' : 'CNPJ'}: ${fmtDoc(docP)}` : ''}`, W - 4), 14, 248.2, { tam: 7.5, cor: 20 })
+  T(caber(`${d.pagador}${docP ? `, ${docP.length === 11 ? 'CPF' : 'CNPJ'}: ${fmtDoc(docP)}` : ''}`, 7.51, R - 14), 12.95, 249.12, 7.51)
 
-  desenharBarras(pdf, barras, L, 262.6)
-  txt('Autenticação Mecânica', 129, 265.6, { tam: 7.5, cor: 30 })
-  txt('FICHA DE COMPENSAÇÃO', R, 265.3, { tam: 7.5, neg: true, cor: 30, alinhar: 'right' })
+  desenharBarras(pdf, barras, 11.32, 262.74, 110.04, 13.24)
+  T('Autenticação Mecânica', 129.1, 266.65, 7.51)
+  T('FICHA DE COMPENSAÇÃO', 198.6, 266.08, 8.08, { neg: true, alinhar: 'right' })
 }
 
 /** Gera um PDF com os boletos (um por página), em ordem; devolve o jsPDF */
 export async function gerarBoletosPdf(lista: DadosBoleto[], b: Beneficiario) {
   const { jsPDF } = await import('jspdf')
   const pdf = new jsPDF({ unit: 'mm', format: 'a4' })
+  const rec = await carregarRecursos()
+  if (rec.medium && rec.bold) {
+    pdf.addFileToVFS('Roboto-Medium.ttf', rec.medium); pdf.addFont('Roboto-Medium.ttf', 'Roboto', 'normal')
+    pdf.addFileToVFS('Roboto-Bold.ttf', rec.bold); pdf.addFont('Roboto-Bold.ttf', 'Roboto', 'bold')
+  }
   for (let i = 0; i < lista.length; i++) {
     if (i) pdf.addPage()
     await desenharBoleto(pdf, lista[i], b)

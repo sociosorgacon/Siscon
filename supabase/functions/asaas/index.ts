@@ -261,11 +261,16 @@ Deno.serve(async (req) => {
     if (acao === 'dados_boleto') {
       const { id } = corpoReq as { id: string }
       if (!/^pay_\w+$/.test(id || '')) return resposta({ erro: 'Boleto inválido' }, 400)
-      const [p, idf] = await Promise.all([asaasGet(`/payments/${id}`), asaasGet(`/payments/${id}/identificationField`)])
+      const [p, idf, pix] = await Promise.all([
+        asaasGet(`/payments/${id}`),
+        asaasGet(`/payments/${id}/identificationField`),
+        asaasGet(`/payments/${id}/pixQrCode`).catch(() => null),   // cobrança sem Pix: boleto sai sem o QR (igual ao Asaas)
+      ])
       return resposta({
         id: p.id, valor: Number(p.value), vencimento: p.dueDate, descricao: p.description || '', fatura: p.invoiceNumber || null, status: p.status,
         faturaUrl: p.invoiceUrl || '', multa: p.fine || null, juros: p.interest || null, desconto: p.discount || null,
         nossoNumero: idf.nossoNumero || '', linha: idf.identificationField || '', barras: idf.barCode || '',
+        pixImagem: pix?.encodedImage ? `data:image/png;base64,${pix.encodedImage}` : null,
       })
     }
 
