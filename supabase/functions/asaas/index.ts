@@ -261,15 +261,27 @@ Deno.serve(async (req) => {
     if (acao === 'dados_boleto') {
       const { id } = corpoReq as { id: string }
       if (!/^pay_\w+$/.test(id || '')) return resposta({ erro: 'Boleto inválido' }, 400)
-      const [p, idf, pix] = await Promise.all([
-        asaasGet(`/payments/${id}`),
-        asaasGet(`/payments/${id}/identificationField`),
-        asaasGet(`/payments/${id}/pixQrCode`).catch(() => null),   // boleto sem Pix: segue sem o QR
-      ])
+      const [p, idf] = await Promise.all([asaasGet(`/payments/${id}`), asaasGet(`/payments/${id}/identificationField`)])
       return resposta({
         id: p.id, valor: Number(p.value), vencimento: p.dueDate, descricao: p.description || '', fatura: p.invoiceNumber || null, status: p.status,
+        faturaUrl: p.invoiceUrl || '', multa: p.fine || null, juros: p.interest || null, desconto: p.discount || null,
         nossoNumero: idf.nossoNumero || '', linha: idf.identificationField || '', barras: idf.barCode || '',
-        pixPayload: pix?.payload || null, pixImagem: pix?.encodedImage ? `data:image/png;base64,${pix.encodedImage}` : null,
+      })
+    }
+
+    // Dados do beneficiário impressos no boleto (endereço, contato, agência/conta) — uma consulta por lote
+    if (acao === 'dados_conta') {
+      const [ci, ac] = await Promise.all([
+        asaasGet('/myAccount/commercialInfo').catch(() => null),
+        asaasGet('/myAccount/accountNumber').catch(() => null),
+      ])
+      const cidade = ci?.city && typeof ci.city === 'object' ? ci.city : null
+      return resposta({
+        nome: ci?.companyName || ci?.name || '', cnpj: ci?.cpfCnpj || '',
+        endereco: ci ? [ci.address, ci.addressNumber].filter(Boolean).join(', ') + (ci.province ? `, ${ci.province}` : '') : '',
+        cidade: cidade?.name || (typeof ci?.city === 'string' ? ci.city : '') || '', uf: cidade?.state || ci?.state || '',
+        cep: ci?.postalCode || '', telefone: ci?.mobilePhone || ci?.phone || '', email: ci?.email || '',
+        agencia: ac?.agency || '', conta: ac ? `${ac.account}${ac.accountDigit ? '-' + ac.accountDigit : ''}` : '',
       })
     }
 

@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { useApp, escritorioDe } from '../lib/app'
+import { useApp, escritorioDe, type Config } from '../lib/app'
 import { chamarAsaas, abrirBoleto } from '../lib/asaas'
 import { moeda, data, doc } from '../lib/format'
-import { conferirBoleto, gerarBoletosPdf, type DadosBoleto } from '../lib/boleto-pdf'
+import { conferirBoleto, gerarBoletosPdf, type DadosBoleto, type Beneficiario } from '../lib/boleto-pdf'
 import { Botao, Cartao, CarregandoAsaas, LogoAsaas, Vazio, useAviso } from '../components/ui'
 import { Icone } from '../components/icones'
 
@@ -52,6 +52,18 @@ async function buscarBoletos(lista: BoletoLote[], progresso: (txt: string) => vo
   return { out, erros, interrompido }
 }
 
+/** Beneficiário impresso no boleto: dados da conta no Asaas (igual ao boleto oficial); o que faltar vem de Configurações */
+async function beneficiario(config: Config): Promise<Beneficiario> {
+  const esc = escritorioDe(config)
+  const [cidade, uf] = (esc.cidade || '').split('/').map(x => x.trim())
+  const base: Beneficiario = { nome: esc.nome, cnpj: esc.cnpj, endereco: esc.endereco, cidade: cidade || '', uf: uf || '', cep: '', telefone: esc.telefone, email: '', agencia: '', conta: '' }
+  try {
+    const c = await chamarAsaas<Partial<Beneficiario>>('dados_conta')
+    for (const k of Object.keys(base) as (keyof Beneficiario)[]) if (c[k]) base[k] = String(c[k])
+  } catch { /* sem a conta: usa o cadastro do escritório */ }
+  return base
+}
+
 function salvar(blob: Blob, nome: string) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nome; a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 30000)
@@ -86,7 +98,7 @@ export default function AsaasLote() {
       const { out, erros, interrompido } = await buscarBoletos(lista, setProg)
       if (!out.length) throw new Error(interrompido ? `O Asaas recusou a consulta. Tente de novo mais tarde. (${interrompido})` : 'Nenhum boleto foi montado. ' + erros.join(' · '))
       setProg('Montando o arquivo…')
-      const esc = escritorioDe(config)
+      const esc = await beneficiario(config)
       if (grupo === 'Impressos') {
         salvar((await gerarBoletosPdf(out, esc)).output('blob'), `Boletos Impressos ${mm}-${aa}.pdf`)
       } else {
