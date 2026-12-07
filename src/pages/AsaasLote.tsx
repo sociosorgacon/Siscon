@@ -21,29 +21,36 @@ const mesSeguinte = (mmaaaa: string) => { const [m, a] = mmaaaa.split('/').map(N
 const nomeArq = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90)
 const b64 = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0))
 
-/** Baixa os PDFs pela função (4 por vez), avisando o progresso */
-async function baixarPdfs(lista: BoletoLote[], progresso: (n: number) => void) {
+const esperar = (ms: number) => new Promise(r => setTimeout(r, ms))
+const PAUSA = 2500          // entre um boleto e outro: o site do Asaas recusa (403) muitos downloads seguidos
+const PAUSA_RECUSA = 45000  // quando recusa, espera e tenta o mesmo boleto mais uma vez
+
+/**
+ * Baixa os PDFs pela função UM POR VEZ, com pausa entre eles (o Asaas limita downloads por minuto; em 07/12/2026
+ * 4 em paralelo deram 403 em todos e o IP da ponte ficou bloqueado por alguns minutos).
+ * Recusa (403/bloqueio): espera 45 s e tenta de novo; se recusar outra vez, para e devolve o que já baixou.
+ */
+async function baixarPdfs(lista: BoletoLote[], progresso: (txt: string) => void) {
   const out: { b: BoletoLote; bytes: Uint8Array }[] = []
   const erros: string[] = []
-  let feitos = 0
-  const fila = [...lista]
-  // 2 por vez e PARA no primeiro bloqueio/recusa do Asaas: insistir com dezenas de downloads recusados
-  // fez o Asaas bloquear o IP da ponte por alguns minutos (07/12/2026)
-  let parar = ''
-  await Promise.all(Array.from({ length: 2 }, async () => {
-    for (let b = fila.shift(); b && !parar; b = fila.shift()) {
-      try { const r = await chamarAsaas<{ base64: string }>('pdf', { url: b.boleto }); out.push({ b, bytes: b64(r.base64) }) }
+  let interrompido = ''
+  for (let k = 0; k < lista.length; k++) {
+    const b = lista[k]
+    if (k) await esperar(PAUSA)
+    progresso(`Baixando boleto ${k + 1} de ${lista.length}… (um por vez, para o Asaas não recusar)`)
+    for (let tentativa = 1; ; tentativa++) {
+      try { const r = await chamarAsaas<{ base64: string }>('pdf', { url: b.boleto }); out.push({ b, bytes: b64(r.base64) }); break }
       catch (e) {
         const m = (e as Error).message
-        if (/403|bloquead/i.test(m)) { parar = m; break }
-        erros.push(`${b.nome}: ${m}`)
+        if (!/403|bloquead/i.test(m)) { erros.push(`${b.nome}: ${m}`); break }
+        if (tentativa >= 2) { interrompido = m; break }
+        for (let s = PAUSA_RECUSA / 1000; s > 0; s--) { progresso(`O Asaas pediu uma pausa. Retomando em ${s} s… (${k} de ${lista.length} baixados)`); await esperar(1000) }
       }
-      progresso(++feitos)
     }
-  }))
-  if (parar) throw new Error(`Download interrompido para não insistir com o Asaas: ${parar}`)
+    if (interrompido) break
+  }
   out.sort((x, y) => x.b.nome.localeCompare(y.b.nome, 'pt-BR'))
-  return { out, erros }
+  return { out, erros, interrompido }
 }
 
 function salvar(blob: Blob, nome: string) {
@@ -77,8 +84,8 @@ export default function AsaasLote() {
     if (!lista.length) return avisar('Marque ao menos um boleto.', 'erro')
     setOcupado(grupo)
     try {
-      const { out, erros } = await baixarPdfs(lista, n => setProg(`Baixando boletos ${n}/${lista.length}…`))
-      if (!out.length) throw new Error('Nenhum boleto foi baixado. ' + erros.join(' · '))
+      const { out, erros, interrompido } = await baixarPdfs(lista, setProg)
+      if (!out.length) throw new Error(interrompido ? `O Asaas recusou o download. Tente de novo em alguns minutos. (${interrompido})` : 'Nenhum boleto foi baixado. ' + erros.join(' · '))
       setProg('Montando o arquivo…')
       if (grupo === 'Impressos') {
         const { PDFDocument } = await import('pdf-lib')
@@ -98,7 +105,12 @@ export default function AsaasLote() {
         }
         salvar(await zip.generateAsync({ type: 'blob' }), `Boletos Acessorias ${mm}-${aa}.zip`)
       }
-      avisar(erros.length ? `${out.length} boleto(s) no arquivo; ${erros.length} com erro: ${erros.join(' · ')}` : `${out.length} boleto(s) no arquivo.`, erros.length ? 'erro' : undefined)
+      if (interrompido) {
+        // deixa marcados só os que faltaram: no próximo clique baixa apenas o restante
+        const feitos = new Set(out.map(x => x.b.id))
+        setMarc(m => ({ ...m, [grupo]: new Set(lista.filter(b => !feitos.has(b.id)).map(b => b.id)) }))
+        avisar(`${out.length} boleto(s) no arquivo. O Asaas recusou os demais: ficaram marcados os ${lista.length - out.length} que faltam — espere uns minutos e clique de novo para baixar só eles.`, 'erro')
+      } else avisar(erros.length ? `${out.length} boleto(s) no arquivo; ${erros.length} com erro: ${erros.join(' · ')}` : `${out.length} boleto(s) no arquivo.`, erros.length ? 'erro' : undefined)
     } catch (e) { avisar((e as Error).message, 'erro') } finally { setOcupado(null); setProg('') }
   }
 
