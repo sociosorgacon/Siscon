@@ -30,6 +30,10 @@ $HOST {
                 header_up Host {upstream_hostport}
                 header_up -X-Ponte-Token
                 header_up -X-Asaas-Key
+                # não repassar o IP de origem (Supabase): o site do Asaas recusa (403) se vê IP da AWS
+                header_up -X-Forwarded-For
+                header_up -X-Forwarded-Host
+                header_up -X-Forwarded-Proto
             }
         }
         handle {
