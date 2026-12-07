@@ -9,13 +9,13 @@
  *   4. Escolher a função "fazerBackup" → Executar → conferir o arquivo na pasta.
  *
  * Depois disso roda sozinho todo dia de madrugada (entre 3h e 4h). Em caso de falha, manda e-mail para a conta dona do script.
- * Guarda os backups dos últimos 30 dias; o do dia 1º de cada mês é mantido sempre. Os antigos vão para a LIXEIRA do Drive
- * (dá para recuperar por mais 30 dias), não são apagados de vez.
+ * Guarda só os 10 backups mais recentes (pedido do usuário, 07/12/2026). Os mais antigos vão para a LIXEIRA do Drive
+ * (dá para recuperar por mais 30 dias), não são apagados de vez. Para limpar na hora, rodar a função "limparAgora".
  */
 
 const PASTA_ID = '1DuZEetUHLfHp4NXV-h_l2MqZFTGc909o';
 const URL_BACKUP = 'https://glffjwcikoyggdfuzgyw.supabase.co/functions/v1/backup';
-const DIAS_GUARDAR = 30;
+const MANTER = 10;
 const PREFIXO = 'siscon_backup_';
 
 /** Rodar UMA vez: cria o token (se ainda não existir) e agenda o backup diário */
@@ -59,16 +59,22 @@ function fazerBackup() {
   }
 }
 
-/** Manda para a lixeira os backups com mais de DIAS_GUARDAR dias (mantém sempre o do dia 1º de cada mês) */
+/** Manda para a lixeira os backups além dos MANTER mais recentes (pela data no nome do arquivo) */
 function limparAntigos(pasta) {
-  const limite = new Date(Date.now() - DIAS_GUARDAR * 86400000);
+  const lista = [];
   const arquivos = pasta.getFiles();
   while (arquivos.hasNext()) {
     const f = arquivos.next();
-    const m = f.getName().match(/^siscon_backup_(\d{4})-(\d{2})-(\d{2})/);
-    if (!m || m[3] === '01') continue;
-    if (f.getDateCreated() < limite) f.setTrashed(true);
+    if (/^siscon_backup_\d{4}-\d{2}-\d{2}_\d{4}\.zip$/.test(f.getName())) lista.push(f);
   }
+  lista.sort(function (a, b) { return a.getName() < b.getName() ? 1 : -1; });   // mais novo primeiro
+  lista.slice(MANTER).forEach(function (f) { f.setTrashed(true); });
+  Logger.log('Mantidos ' + Math.min(lista.length, MANTER) + ' backups; enviados para a lixeira: ' + Math.max(0, lista.length - MANTER));
+}
+
+/** Rodar à mão para limpar a pasta agora (sem fazer backup novo) */
+function limparAgora() {
+  limparAntigos(DriveApp.getFolderById(PASTA_ID));
 }
 
 function avisar(msg) {
