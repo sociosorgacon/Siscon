@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { supabase, ok, todos, type Cliente } from '../lib/supabase'
 import { chamarAsaas } from '../lib/asaas'
 import { useApp, useDados } from '../lib/app'
-import { moeda, doc, normaliza } from '../lib/format'
+import { moeda, doc, normaliza, cepFmt } from '../lib/format'
 import { Avatar, Botao, Busca, GrupoAsaas, Cabecalho, Campo, Cartao, Carregando, Modal, Pilulas, Resumo, Selo, Vazio, useAviso } from '../components/ui'
 import { Icone } from '../components/icones'
 
@@ -147,8 +147,9 @@ function FormCliente({ cliente, sm, todos: todosClientes, fechar, salvo }: { cli
         <Campo rotulo="E-mail" className="col-span-6 sm:col-span-3"><input className="campo" type="email" {...txt('email')} /></Campo>
         <Campo rotulo="Telefone" className="col-span-6 sm:col-span-3"><input className="campo" {...txt('telefone')} /></Campo>
         <Campo rotulo="Endereço" className="col-span-6"><input className="campo" {...txt('logradouro')} /></Campo>
-        <Campo rotulo="Município" className="col-span-4"><input className="campo" {...txt('municipio')} /></Campo>
-        <Campo rotulo="UF" className="col-span-2"><input className="campo" maxLength={2} {...txt('uf')} /></Campo>
+        <Campo rotulo="Município" className="col-span-3"><input className="campo" {...txt('municipio')} /></Campo>
+        <Campo rotulo="UF" className="col-span-1"><input className="campo" maxLength={2} {...txt('uf')} /></Campo>
+        <Campo rotulo="CEP (NFS-e)" className="col-span-2"><input className="campo" inputMode="numeric" placeholder="00000-000" value={cepFmt(c.cep)} onChange={e => set('cep', e.target.value.replace(/\D/g, '').slice(0, 8) || null)} /></Campo>
 
         <div className="col-span-6 mt-2 grid grid-cols-6 gap-3 rounded-md bg-marca-50 p-3">
           <Campo rotulo="% do salário mínimo" className="col-span-3 sm:col-span-2">

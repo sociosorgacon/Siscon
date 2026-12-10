@@ -14,6 +14,7 @@ const Recebimentos = lazy(() => import('./pages/Recebimentos'))
 const Despesas = lazy(() => import('./pages/Despesas'))
 const Recibos = lazy(() => import('./pages/Recibos'))
 const Relatorios = lazy(() => import('./pages/Relatorios'))
+const NotasFiscais = lazy(() => import('./pages/NotasFiscais'))
 const Asaas = lazy(() => import('./pages/Asaas'))
 const Configuracoes = lazy(() => import('./pages/Configuracoes'))
 
@@ -46,6 +47,7 @@ function Raiz() {
           <Route path="recebimentos" element={<Recebimentos />} />
           <Route path="despesas" element={<Despesas />} />
           <Route path="recibos" element={<Recibos />} />
+          <Route path="notas" element={<NotasFiscais />} />
           <Route path="relatorios" element={<Relatorios />} />
           <Route path="asaas" element={<Asaas />} />
           <Route path="configuracoes" element={<Configuracoes />} />

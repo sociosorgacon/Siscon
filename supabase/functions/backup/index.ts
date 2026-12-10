@@ -12,7 +12,7 @@ const URL_SB = Deno.env.get('SUPABASE_URL') || ''
 // Manter igual a TABELAS_BACKUP em src/lib/backup.ts (tabela → coluna para ordenar a paginação)
 const TABELAS: Record<string, string> = {
   configuracoes: 'chave', salarios_minimos: 'vigencia', clientes: 'id', honorarios: 'id', despesas: 'id', despesas_fixas: 'id',
-  recibos: 'id', recibo_itens: 'id', asaas_eventos: 'id', asaas_cobrancas: 'payment_id', certificados_cobrados: 'id',
+  recibos: 'id', recibo_itens: 'id', asaas_eventos: 'id', asaas_cobrancas: 'payment_id', certificados_cobrados: 'id', notas_fiscais: 'id',
 }
 
 /** Chave de serviço do próprio Supabase (preenchida automaticamente nas Edge Functions; nunca sai daqui) */

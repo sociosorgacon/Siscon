@@ -7,7 +7,7 @@ import { Icone } from './icones'
 const NOMES: Record<string, string> = {
   configuracoes: 'Configurações', salarios_minimos: 'Salário mínimo (histórico)', clientes: 'Clientes', honorarios: 'Honorários',
   despesas: 'Despesas extras', despesas_fixas: 'Despesas fixas', recibos: 'Baixas e recibos', recibo_itens: 'Itens das baixas',
-  asaas_eventos: 'Avisos do Asaas (baixas automáticas)', asaas_cobrancas: 'Boletos do Asaas', certificados_cobrados: 'Certificados digitais',
+  asaas_eventos: 'Avisos do Asaas (baixas automáticas)', asaas_cobrancas: 'Boletos do Asaas', certificados_cobrados: 'Certificados digitais', notas_fiscais: 'Notas fiscais (NFS-e)',
 }
 type Previa = { arquivo: string; exportado: string; origem: string; backup: Record<string, unknown>; linhas: { t: string; qtdBackup: number | null; qtdAtual: number | null; restaura: boolean; motivo: string }[] }
 

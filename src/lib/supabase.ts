@@ -22,9 +22,15 @@ export function traduzErro(msg: string) {
 
 export type Cliente = {
   id: string; cnpj: string; razao_social: string; nome_fantasia: string | null; email: string | null
-  telefone: string | null; logradouro: string | null; municipio: string | null; uf: string | null
+  telefone: string | null; logradouro: string | null; cep?: string | null; municipio: string | null; uf: string | null
   situacao: string | null; status: 'Ativo' | 'Inativo'; percentual_honorario: number; dia_vencimento: number
   multa_por_atraso: boolean; gera_fechamento?: boolean; boleto_cliente_id?: string | null; asaas_grupo?: string | null; asaas_customer_id: string | null; asaas_nome?: string | null
+}
+
+export type NotaFiscal = {
+  id: string; cliente_id: string | null; cliente_nome: string; cnpj: string; cep: string | null; data: string; valor: number; ref: string | null
+  status: 'rascunho' | 'a_emitir' | 'emitindo' | 'emitida' | 'erro' | 'cancelada'; p_trib_sn: number | null; enviado_em: string | null
+  numero_nfse: string | null; chave_acesso: string | null; emitida_em: string | null; erro: string | null; observacoes: string | null
 }
 
 export type Honorario = {

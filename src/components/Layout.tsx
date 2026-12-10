@@ -13,6 +13,7 @@ const secoes: { titulo: string; itens: [string, string, NomeIcone][] }[] = [
     ['/despesas', 'Despesas Extras', 'despesas'],
     ['/recebimentos', 'Receber', 'receber'],
     ['/recibos', 'Baixas e Recibos', 'recibos'],
+    ['/notas', 'Notas Fiscais', 'nota'],
   ] },
   { titulo: 'Gestão', itens: [
     ['/relatorios', 'Relatórios', 'relatorios'],

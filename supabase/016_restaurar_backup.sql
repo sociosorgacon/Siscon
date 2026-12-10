@@ -10,10 +10,10 @@ create or replace function restaurar_backup(p_backup jsonb, p_tabelas text[]) re
 language plpgsql security definer set search_path = public as $$
 declare
   -- ordem para apagar (filhas antes das mães) e para gravar (mães antes das filhas)
-  ordem_apagar text[] := array['recibo_itens', 'asaas_eventos', 'recibos', 'certificados_cobrados', 'despesas_fixas', 'despesas',
+  ordem_apagar text[] := array['recibo_itens', 'asaas_eventos', 'recibos', 'certificados_cobrados', 'notas_fiscais', 'despesas_fixas', 'despesas',
                                'honorarios', 'clientes', 'asaas_cobrancas', 'salarios_minimos', 'configuracoes'];
   ordem_gravar text[] := array['configuracoes', 'salarios_minimos', 'clientes', 'honorarios', 'despesas', 'despesas_fixas',
-                               'recibos', 'recibo_itens', 'asaas_eventos', 'asaas_cobrancas', 'certificados_cobrados'];
+                               'recibos', 'recibo_itens', 'asaas_eventos', 'asaas_cobrancas', 'certificados_cobrados', 'notas_fiscais'];
   obrigatorias text[] := array['configuracoes', 'clientes', 'honorarios', 'despesas', 'recibos', 'recibo_itens'];
   t text; colunas text; n int; ultimo bigint; chamado boolean; maior bigint; resultado jsonb := '{}';
 begin

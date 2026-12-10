@@ -3,7 +3,7 @@ import { hojeIso } from './format'
 
 /** Todas as tabelas do Siscon (manter igual à lista da função de backup automático: supabase/functions/backup) */
 export const TABELAS_BACKUP = ['configuracoes', 'salarios_minimos', 'clientes', 'honorarios', 'despesas', 'despesas_fixas',
-  'recibos', 'recibo_itens', 'asaas_eventos', 'asaas_cobrancas', 'certificados_cobrados'] as const
+  'recibos', 'recibo_itens', 'asaas_eventos', 'asaas_cobrancas', 'certificados_cobrados', 'notas_fiscais'] as const
 
 /** Baixa um JSON com todas as tabelas do Siscon (contém dados de clientes: guardar em local seguro) */
 export async function baixarBackup() {

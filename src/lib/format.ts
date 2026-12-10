@@ -44,6 +44,9 @@ export const ultimasCompetencias = (base: string, n = 24) => {
   })
 }
 
+/** '29390970' -> '29390-970' */
+export const cepFmt = (v: string | null | undefined) => { const s = (v || '').replace(/\D/g, ''); return s.length > 5 ? `${s.slice(0, 5)}-${s.slice(5)}` : s }
+
 export const normaliza = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 
 // ---------- Feriados (vencimento de boletos) ----------
